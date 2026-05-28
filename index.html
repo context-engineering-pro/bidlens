@@ -1,0 +1,699 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>BidLens — Publisher Intelligence</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <style>
+    body { background: #0a0b0f; font-family: 'Inter', system-ui, sans-serif; }
+    .card { background: #12141a; border: 1px solid #1e2130; border-radius: 12px; }
+    .card-glow { box-shadow: 0 0 30px rgba(99,102,241,0.08); }
+    .badge-green  { background: rgba(16,185,129,0.12); color: #10b981; border: 1px solid rgba(16,185,129,0.2); }
+    .badge-red    { background: rgba(239,68,68,0.12);  color: #ef4444; border: 1px solid rgba(239,68,68,0.2); }
+    .badge-yellow { background: rgba(245,158,11,0.12); color: #f59e0b; border: 1px solid rgba(245,158,11,0.2); }
+    .badge-blue   { background: rgba(99,102,241,0.12); color: #818cf8; border: 1px solid rgba(99,102,241,0.2); }
+    .badge-purple { background: rgba(168,85,247,0.12); color: #a855f7; border: 1px solid rgba(168,85,247,0.2); }
+    .pulse-dot { width:8px; height:8px; border-radius:50%; background:#10b981; animation: pulse 2s infinite; }
+    @keyframes pulse { 0%,100%{opacity:1;} 50%{opacity:0.3;} }
+    .alert-row { border-left: 3px solid #f59e0b; background: rgba(245,158,11,0.05); }
+    .alert-row.critical { border-left-color: #ef4444; background: rgba(239,68,68,0.05); }
+    ::-webkit-scrollbar { width: 4px; }
+    ::-webkit-scrollbar-track { background: #12141a; }
+    ::-webkit-scrollbar-thumb { background: #2a2d3e; border-radius: 4px; }
+    .flash { animation: flashrow 0.6s ease; }
+    @keyframes flashrow { 0%{background:rgba(99,102,241,0.15);} 100%{background:transparent;} }
+    .tab-active { background: #1e2130; color: #fff; }
+    .tab { cursor:pointer; transition: all 0.2s; }
+    .tab:hover { color: #d1d5db; }
+  </style>
+</head>
+<body class="text-gray-100 min-h-screen">
+
+  <!-- HEADER -->
+  <div class="border-b border-gray-800 px-8 py-4 flex items-center justify-between">
+    <div class="flex items-center gap-3">
+      <div class="w-8 h-8 rounded-lg bg-indigo-600 flex items-center justify-center font-bold text-sm">B</div>
+      <span class="text-lg font-semibold text-white">BidLens</span>
+      <span class="text-gray-600 text-sm">|</span>
+      <span class="text-gray-400 text-sm">Publisher Intelligence for Conversational AI</span>
+    </div>
+    <div class="flex items-center gap-6">
+      <div class="flex items-center gap-2">
+        <div class="pulse-dot"></div>
+        <span class="text-sm text-gray-400">Live</span>
+      </div>
+      <div class="text-sm text-gray-500 font-mono" id="clock"></div>
+      <div class="badge-blue px-3 py-1 rounded-full text-xs font-medium">Thrad Staging</div>
+    </div>
+  </div>
+
+  <div class="px-8 py-6 max-w-[1440px] mx-auto">
+
+    <!-- ALERT BAR -->
+    <div id="alertBar" class="hidden mb-5 alert-row critical rounded-lg px-4 py-3 flex items-center justify-between">
+      <div class="flex items-center gap-3">
+        <span class="text-red-400">⚠</span>
+        <span class="text-sm text-red-300" id="alertMsg"></span>
+      </div>
+      <button onclick="document.getElementById('alertBar').classList.add('hidden')" class="text-gray-500 hover:text-gray-300 text-xs">Dismiss</button>
+    </div>
+
+    <!-- KPI CARDS -->
+    <div class="grid grid-cols-2 lg:grid-cols-5 gap-4 mb-5">
+      <div class="card card-glow p-5">
+        <div class="text-xs text-gray-500 mb-1 uppercase tracking-wider">Revenue Today</div>
+        <div class="text-3xl font-bold text-white" id="kpi-revenue">$0.00</div>
+        <div class="text-xs text-emerald-400 mt-1" id="kpi-revenue-sub">0 winning bids</div>
+      </div>
+      <div class="card card-glow p-5">
+        <div class="text-xs text-gray-500 mb-1 uppercase tracking-wider">Avg CPM</div>
+        <div class="text-3xl font-bold text-white" id="kpi-cpm">$0.00</div>
+        <div class="text-xs text-gray-500 mt-1">per 1,000 impressions</div>
+      </div>
+      <div class="card card-glow p-5">
+        <div class="text-xs text-gray-500 mb-1 uppercase tracking-wider">Fill Rate</div>
+        <div class="text-3xl font-bold text-white" id="kpi-fill">0%</div>
+        <div class="text-xs mt-1" id="kpi-fill-sub">—</div>
+      </div>
+      <div class="card card-glow p-5">
+        <div class="text-xs text-gray-500 mb-1 uppercase tracking-wider">Avg Latency</div>
+        <div class="text-3xl font-bold text-white" id="kpi-latency">0ms</div>
+        <div class="text-xs text-gray-500 mt-1">Thrad response time</div>
+      </div>
+      <div class="card card-glow p-5">
+        <div class="text-xs text-gray-500 mb-1 uppercase tracking-wider">Conversations</div>
+        <div class="text-3xl font-bold text-white" id="kpi-convos">0</div>
+        <div class="text-xs text-gray-500 mt-1">processed this session</div>
+      </div>
+    </div>
+
+    <!-- ROW 2: CPM chart + Force Advisor -->
+    <div class="grid grid-cols-1 lg:grid-cols-3 gap-4 mb-4">
+      <div class="card p-5 lg:col-span-2">
+        <div class="flex items-center justify-between mb-4">
+          <div>
+            <div class="text-sm font-semibold text-white">CPM Over Time</div>
+            <div class="text-xs text-gray-500">Winning bid price — Thrad <code class="text-indigo-400">price</code> field (CPM $)</div>
+          </div>
+          <div class="badge-blue px-2 py-1 rounded text-xs">Live stream</div>
+        </div>
+        <canvas id="cpmChart" height="110"></canvas>
+      </div>
+
+      <div class="card p-5">
+        <div class="text-sm font-semibold text-white mb-1">Force Mode Advisor</div>
+        <div class="text-xs text-gray-500 mb-4">Thrad <code class="text-indigo-400">force:true</code> recommendation by topic</div>
+        <div class="space-y-3 text-sm" id="forceAdvisor"></div>
+        <div class="mt-4 pt-4 border-t border-gray-800 text-xs text-gray-500">
+          Enable <code class="text-indigo-400">force:true</code> when fill rate falls below 40%. Thrad still respects hard safety filters.
+        </div>
+      </div>
+    </div>
+
+    <!-- ROW 3: Topic bars + CPM by topic + Revenue by hour -->
+    <div class="grid grid-cols-1 lg:grid-cols-3 gap-4 mb-4">
+      <div class="card p-5">
+        <div class="text-sm font-semibold text-white mb-1">Fill Rate by Topic</div>
+        <div class="text-xs text-gray-500 mb-4">% of Thrad requests returning <code class="text-indigo-400">bid != null</code></div>
+        <div class="space-y-3" id="topicBars"></div>
+      </div>
+
+      <div class="card p-5">
+        <div class="text-sm font-semibold text-white mb-1">Avg CPM by Topic</div>
+        <div class="text-xs text-gray-500 mb-4">Higher = more DSPs competing for that intent</div>
+        <canvas id="topicCpmChart" height="200"></canvas>
+      </div>
+
+      <div class="card p-5">
+        <div class="text-sm font-semibold text-white mb-1">Revenue by Hour</div>
+        <div class="text-xs text-gray-500 mb-4">Today's earnings from Thrad winning bids</div>
+        <canvas id="revenueChart" height="200"></canvas>
+      </div>
+    </div>
+
+    <!-- LIVE FEED -->
+    <div class="card p-5">
+      <div class="flex items-center justify-between mb-4">
+        <div>
+          <div class="text-sm font-semibold text-white">Live Bid Feed</div>
+          <div class="text-xs text-gray-500">Real Thrad API response structure — every conversation, every auction result</div>
+        </div>
+        <div class="flex items-center gap-3">
+          <div class="flex items-center gap-1 text-xs text-gray-500">
+            <div class="pulse-dot"></div>
+            <span>Streaming</span>
+          </div>
+          <!-- Tabs -->
+          <div class="flex rounded-lg overflow-hidden border border-gray-800 text-xs">
+            <div class="tab tab-active px-3 py-1.5" id="tab-all" onclick="setTab('all')">All</div>
+            <div class="tab text-gray-500 px-3 py-1.5" id="tab-won" onclick="setTab('won')">Won</div>
+            <div class="tab text-gray-500 px-3 py-1.5" id="tab-null" onclick="setTab('null')">No Bid</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="overflow-x-auto">
+        <table class="w-full text-xs">
+          <thead>
+            <tr class="text-gray-600 border-b border-gray-800 uppercase tracking-wider">
+              <th class="text-left pb-2 font-medium pr-3">Time</th>
+              <th class="text-left pb-2 font-medium pr-3">Request ID</th>
+              <th class="text-left pb-2 font-medium pr-3">User Message</th>
+              <th class="text-left pb-2 font-medium pr-3">Topic</th>
+              <th class="text-left pb-2 font-medium pr-3">Ad Format</th>
+              <th class="text-left pb-2 font-medium pr-3">Advertiser</th>
+              <th class="text-left pb-2 font-medium pr-3">Headline</th>
+              <th class="text-left pb-2 font-medium pr-3">DSP</th>
+              <th class="text-right pb-2 font-medium pr-3">Latency</th>
+              <th class="text-right pb-2 font-medium">CPM</th>
+              <th class="text-right pb-2 font-medium pl-3">Result</th>
+            </tr>
+          </thead>
+          <tbody id="liveFeed" class="divide-y divide-gray-800/40"></tbody>
+        </table>
+      </div>
+    </div>
+
+  </div>
+
+<!-- ════════════════════════════════════════════════════════════════════════════
+     THRAD MOCK DATA — mirrors exact API schema from docs.thrads.ai
+     ════════════════════════════════════════════════════════════════════════════ -->
+<script>
+// ── THRAD SCHEMA CONSTANTS ────────────────────────────────────────────────────
+
+const AD_FORMATS   = ['sponsored_message', 'sponsored_poll', 'sponsored_prompt'];
+const PLACEMENTS   = ['text', 'image'];
+const DSPS         = ['thrad_dsp', 'google_dsp', 'ttd_dsp', 'xandr_dsp', 'magnite_dsp'];
+const AGE_RANGES   = ['18-24','25-34','35-44','45-54','55-64'];
+
+// Topic config matching Thrad's contextual intent pipeline
+const TOPICS = ['Travel','Finance','Tech','Fashion','Health','Food','Sports'];
+const TOPIC_COLORS = {
+  Travel:'#818cf8', Finance:'#f59e0b', Tech:'#06b6d4',
+  Fashion:'#ec4899', Health:'#10b981', Food:'#f97316', Sports:'#a78bfa'
+};
+
+// Realistic CPM ranges per topic (based on real adtech market rates)
+const TOPIC_CPM_RANGE = {
+  Travel:  { min:4.20, max:7.80, fill:0.89 },
+  Finance: { min:3.10, max:6.50, fill:0.56 },
+  Tech:    { min:2.80, max:5.40, fill:0.77 },
+  Fashion: { min:1.90, max:3.80, fill:0.62 },
+  Health:  { min:1.20, max:2.90, fill:0.31 },
+  Food:    { min:1.50, max:3.20, fill:0.64 },
+  Sports:  { min:2.40, max:4.60, fill:0.73 },
+};
+
+// Advertisers per topic with real creative — matches Thrad bid response fields
+const TOPIC_ADVERTISERS = {
+  Travel: [
+    { advertiser:'Booking.com',  domain:'booking.com',   headline:'Find Your Perfect Stay',          description:'Millions of properties worldwide. Book with free cancellation.',    cta_text:'Search Hotels',  logo:'🏨' },
+    { advertiser:'Airbnb',       domain:'airbnb.com',    headline:'Unique Stays Await You',           description:'Homes, cabins, treehouses and more. Find yours today.',            cta_text:'Explore Now',    logo:'🏠' },
+    { advertiser:'Skyscanner',   domain:'skyscanner.com',headline:'Cheapest Flights Found Fast',      description:'Compare millions of flights. Best price guaranteed.',              cta_text:'Search Flights', logo:'✈️' },
+    { advertiser:'TUI',          domain:'tui.com',       headline:'All-Inclusive Holidays from £299', description:'Sun, sea and sand. Book early and save up to 30%.',                cta_text:'View Deals',     logo:'🌴' },
+    { advertiser:'Kayak',        domain:'kayak.co.uk',   headline:'Compare & Save on Travel',         description:'Flights, hotels, car hire — all in one search.',                  cta_text:'Compare Now',    logo:'🔍' },
+  ],
+  Finance: [
+    { advertiser:'Monzo',        domain:'monzo.com',     headline:'Banking Built for Real Life',      description:'No fees abroad. Instant spending notifications. Join 8M+ people.',cta_text:'Open Account',   logo:'💳' },
+    { advertiser:'Revolut',      domain:'revolut.com',   headline:'Send Money Worldwide for Free',    description:'Exchange at the real rate. No hidden fees. 35+ currencies.',       cta_text:'Get Started',    logo:'🌍' },
+    { advertiser:'Trading212',   domain:'trading212.com',headline:'Invest with Zero Commission',      description:'Stocks, ETFs, crypto. Start from £1. ISA included.',              cta_text:'Start Investing', logo:'📈' },
+    { advertiser:'NatWest',      domain:'natwest.com',   headline:'5.1% AER Easy Access Savings',     description:'Earn more on your money. Open in minutes. FSCS protected.',       cta_text:'Open Now',        logo:'🏦' },
+    { advertiser:'Wise',         domain:'wise.com',      headline:'Send £1000 for Just £4.14',        description:'Real exchange rate. No markups. Used by 16M+ customers.',         cta_text:'Send Money',      logo:'💸' },
+  ],
+  Tech: [
+    { advertiser:'Samsung',      domain:'samsung.com',   headline:'Galaxy S26 — Pre-Order Now',       description:'200MP camera. 7 years of updates. 1TB storage.',                  cta_text:'Pre-Order',      logo:'📱' },
+    { advertiser:'Apple',        domain:'apple.com',     headline:'MacBook Pro — Built for Speed',    description:'M4 chip. 22-hour battery. Starting from £1,299.',                 cta_text:'Shop Mac',       logo:'💻' },
+    { advertiser:'Currys',       domain:'currys.co.uk',  headline:'Tech at Lowest Prices Guaranteed', description:'Price match promise. Next day delivery. 0% finance available.',   cta_text:'Shop Now',       logo:'🔌' },
+    { advertiser:'Logitech',     domain:'logitech.com',  headline:'MX Master 3S — Work Smarter',      description:'8,000 DPI. Silent clicks. Works across 3 devices seamlessly.',    cta_text:'Buy Now',        logo:'🖱️' },
+    { advertiser:'Adobe',        domain:'adobe.com',     headline:'Creative Cloud — 2 Months Free',   description:'Photoshop, Premiere, Illustrator. All apps, one plan.',           cta_text:'Start Free Trial',logo:'🎨' },
+  ],
+  Fashion: [
+    { advertiser:'ASOS',         domain:'asos.com',      headline:'Up to 70% Off — Today Only',       description:'Thousands of styles. Free delivery over £25. Free returns.',      cta_text:'Shop Sale',      logo:'👗' },
+    { advertiser:'Nike',         domain:'nike.com',      headline:'Air Max 2026 — Just Dropped',      description:'Lightweight. Breathable. Built to run further.',                   cta_text:'Shop Now',       logo:'👟' },
+    { advertiser:'Adidas',       domain:'adidas.co.uk',  headline:'Ultraboost — Run to Your Best',    description:'Energy return technology. Personalisable. Free delivery.',         cta_text:'Shop Adidas',    logo:'🏃' },
+    { advertiser:'Zara',         domain:'zara.com',      headline:'New In — Summer Collection 2026',  description:'Fresh styles updated weekly. Click & Collect available.',         cta_text:'Discover New In', logo:'🛍️' },
+    { advertiser:'Gymshark',     domain:'gymshark.com',  headline:'Train in Style — New Arrivals',    description:'Designed by athletes. For athletes. Free delivery on £45+.',      cta_text:'Shop Gymshark',  logo:'💪' },
+  ],
+  Health: [
+    { advertiser:'Huel',         domain:'huel.com',      headline:'Complete Nutrition in 60 Seconds', description:'All 27 essential vitamins. 400kcal. Just add water.',              cta_text:'Try Huel',       logo:'🥤' },
+    { advertiser:'MyFitnessPal', domain:'myfitnesspal.com',headline:'Track Calories in Seconds',      description:'50M+ foods. Barcode scanner. Connect your wearable.',             cta_text:'Start Free',     logo:'📊' },
+    { advertiser:'Noom',         domain:'noom.com',      headline:'Lose Weight — Feel Great',         description:'Psychology-based. Personalised plan. 14-day free trial.',          cta_text:'Take the Quiz',  logo:'🎯' },
+    { advertiser:'ZOE',          domain:'zoe.com',       headline:'Know Your Unique Body',            description:'Gut microbiome test + personalised food programme.',               cta_text:'Learn More',     logo:'🧬' },
+  ],
+  Food: [
+    { advertiser:'Deliveroo',    domain:'deliveroo.co.uk',headline:'Food You Love, Delivered Fast',   description:'Restaurants near you. 20-minute delivery. First order free.',     cta_text:'Order Now',      logo:'🛵' },
+    { advertiser:'HelloFresh',   domain:'hellofresh.co.uk',headline:'Cook Fresh Meals in 30 Minutes', description:'Pre-portioned ingredients. Step-by-step recipes. Cancel anytime.',cta_text:'Get 60% Off',    logo:'🥗' },
+    { advertiser:'Gousto',       domain:'gousto.co.uk',  headline:'Pick Your Meals for This Week',    description:'75+ recipes weekly. £2.99 per meal. Free delivery Tuesday.',      cta_text:'Get Started',    logo:'🍽️' },
+    { advertiser:'Uber Eats',    domain:'ubereats.com',  headline:'£5 Off Your Next Order',           description:'Restaurants, groceries, alcohol. Track in real time.',            cta_text:'Order Now',      logo:'🚗' },
+  ],
+  Sports: [
+    { advertiser:'Nike',         domain:'nike.com',      headline:'Built to Move — Nike Training',    description:'Performance gear for every sport. Free delivery on orders £50+.',  cta_text:'Shop Training',  logo:'🏋️' },
+    { advertiser:'Decathlon',    domain:'decathlon.co.uk',headline:'Quality Sports Kit at Low Prices', description:'70+ sports. Own-brand quality. Click & Collect same day.',        cta_text:'Shop Sport',     logo:'⚽' },
+    { advertiser:'Garmin',       domain:'garmin.com',    headline:'Track Every Run, Ride & Swim',     description:'GPS accuracy. 14-day battery. Advanced health metrics.',           cta_text:'View Watches',   logo:'⌚' },
+    { advertiser:'Whoop',        domain:'whoop.com',     headline:'Train Smarter, Recover Better',    description:'24/7 health monitoring. No screen. First month free.',            cta_text:'Get Whoop',      logo:'📡' },
+  ],
+};
+
+// Sample user messages per topic — used in Thrad messages[] array
+const TOPIC_MESSAGES = {
+  Travel:  ["Planning a trip to Japan next month","Best hotels in Lisbon for a honeymoon","Cheapest flights London to New York","What to pack for a two-week beach holiday","Visa requirements for Thailand"],
+  Finance: ["What's the best high interest savings account?","How do I start investing with £500?","Best credit card for travel rewards","How to transfer money to Europe cheaply","Difference between ISA and SIPP"],
+  Tech:    ["Best laptop for video editing under £1500","iPhone 17 vs Samsung Galaxy S26","Recommend a good mechanical keyboard","How to speed up my old MacBook","Best budget wireless earbuds 2026"],
+  Fashion: ["Summer outfit ideas for a beach holiday","Best running shoes for marathon training","Sustainable fashion brands worth trying","What to wear to a smart casual wedding","White trainers that go with everything"],
+  Health:  ["Low calorie dinner recipes for weight loss","Best workout routine for beginners","How to improve sleep quality naturally","Symptoms of vitamin D deficiency","What to eat before a morning run"],
+  Food:    ["Quick dinner recipes for two people","Best restaurants in Shoreditch right now","Easy meal prep ideas for the week","What to cook with leftover chicken","Healthy lunch ideas for the office"],
+  Sports:  ["How to train for a first 5K run","Best football boots for artificial grass","Premier League top scorer predictions","How to improve my tennis serve","Training plan for a half marathon"],
+};
+
+// Sponsored poll options per topic
+const POLL_DATA = {
+  Travel:  { question:"What type of holiday are you planning?", options:["City Break","Beach Holiday","Adventure Trip","Family Holiday"] },
+  Finance: { question:"What's your main financial goal right now?", options:["Save More","Invest","Buy a Home","Pay Off Debt"] },
+  Tech:    { question:"Which device do you use most?",           options:["Smartphone","Laptop","Tablet","Desktop"] },
+  Fashion: { question:"What's your go-to shopping style?",       options:["Online Only","Mix of Both","High Street","Sustainable Brands"] },
+  Health:  { question:"What's your main health focus?",          options:["Weight Loss","Build Muscle","Mental Wellbeing","General Fitness"] },
+  Food:    { question:"How often do you order food delivery?",   options:["Daily","A Few Times a Week","Once a Week","Rarely"] },
+  Sports:  { question:"What sport do you do most?",              options:["Running","Football","Gym","Cycling"] },
+};
+
+// ── MOCK THRAD API ────────────────────────────────────────────────────────────
+// Mirrors exact request/response schema from docs.thrads.ai/api/guides/
+
+function uid(prefix) {
+  return prefix + '_' + Math.random().toString(36).slice(2,10);
+}
+
+function buildMockRequest(topic) {
+  const messages = TOPIC_MESSAGES[topic];
+  const userMsg  = messages[Math.floor(Math.random() * messages.length)];
+  const userId   = 'user_' + Math.random().toString(36).slice(2,10);
+  const chatId   = 'chat_' + Math.random().toString(36).slice(2,10);
+  const ageRange = AGE_RANGES[Math.floor(Math.random() * AGE_RANGES.length)];
+
+  return {
+    userId,
+    chatId,
+    messages: [
+      { role:'user',      content: userMsg,                                timestamp: new Date().toISOString() },
+      { role:'assistant', content: 'Sure! Let me help you with that...',   timestamp: new Date().toISOString() },
+    ],
+    summary:       `User is asking about ${topic.toLowerCase()} related content.`,
+    request_type:  'contextual',
+    ad_formats:    Math.random() > 0.7 ? ['sponsored_message','sponsored_poll'] : ['sponsored_message'],
+    turn_number:   Math.floor(Math.random() * 8) + 2,
+    force:         false,
+    config: {
+      ad_offset:         3,
+      max_frequency:     5,
+      max_headline_chars:60,
+      experiment_tag:    'bidlens_v1',
+    },
+    user_metadata: {
+      age_range:   ageRange,
+      tcf_consent: 'CPhdCAAP...',          // truncated IAB TCF v2 string
+      us_privacy:  '1---',
+    },
+    _meta: { topic, userMsg },             // BidLens internal — not sent to Thrad
+  };
+}
+
+function buildMockResponse(req) {
+  const topic   = req._meta.topic;
+  const range   = TOPIC_CPM_RANGE[topic];
+  const won     = Math.random() < range.fill;
+  const latency = 0.080 + Math.random() * 0.340;  // 80ms–420ms realistic
+  const reqId   = uid('api_req');
+  const ts      = new Date().toISOString();
+
+  if (!won) {
+    return {
+      requestId:  reqId,
+      timestamp:  ts,
+      totalTime:  parseFloat(latency.toFixed(3)),
+      status:     'success',
+      message:    'No bids',
+      data:       { bid: null },
+      error:      null,
+      _meta:      { topic, won:false, userMsg: req._meta.userMsg },
+    };
+  }
+
+  const cpm      = range.min + Math.random() * (range.max - range.min);
+  const ads      = TOPIC_ADVERTISERS[topic];
+  const ad       = ads[Math.floor(Math.random() * ads.length)];
+  const dsp      = DSPS[Math.floor(Math.random() * DSPS.length)];
+  const bidId    = uid('bid');
+
+  // Choose format: poll if available in request, else message
+  const canPoll  = req.ad_formats.includes('sponsored_poll');
+  const format   = canPoll && Math.random() > 0.65 ? 'sponsored_poll' : 'sponsored_message';
+  const placement= Math.random() > 0.4 ? 'image' : 'text';
+
+  const base = {
+    ad_format:    format,
+    price:        parseFloat(cpm.toFixed(2)),
+    advertiser:   ad.advertiser,
+    domain:       ad.domain,
+    dsp,
+    bidId,
+    logo_url:     `https://img.logokit.com/${ad.domain}?token=demo`,
+  };
+
+  let bid;
+  if (format === 'sponsored_poll') {
+    const poll = POLL_DATA[topic];
+    const pollId = Math.floor(Math.random() * 90000) + 10000;
+    bid = {
+      ...base,
+      sponsored_poll_id: pollId,
+      question:     poll.question,
+      options:      poll.options.map((text,i) => ({ id: String(i), text })),
+      vote_url:     `https://ssp.thrads.ai/api/v1/tracking/sponsored-polls/vote?token=${uid('v')}`,
+      results_url:  `https://ssp.thrads.ai/api/v1/tracking/sponsored-polls/results?token=${uid('r')}`,
+      cta_text:     ad.cta_text,
+      cta_url:      `https://ssp.thrads.ai/api/v1/tracking/sponsored-polls/cta?token=${uid('c')}`,
+      results: {
+        total_votes: Math.floor(Math.random() * 2400) + 100,
+        options: poll.options.map((text,i) => ({
+          id: String(i), text,
+          votes: Math.floor(Math.random() * 800),
+          percentage: Math.floor(Math.random() * 100),
+        })),
+      },
+    };
+  } else {
+    bid = {
+      ...base,
+      headline:     ad.headline,
+      description:  ad.description,
+      cta_text:     ad.cta_text,
+      url:          `https://ssp.thrads.ai/api/v1/tracking/redirect?token=${uid('t')}`,
+      placement,
+      image_url:    placement === 'image' ? `https://picsum.photos/seed/${ad.domain}/400/200` : undefined,
+      view_url:     `https://ssp.thrads.ai/api/v1/tracking/view?token=${uid('vi')}`,
+    };
+  }
+
+  return {
+    requestId:  reqId,
+    timestamp:  ts,
+    totalTime:  parseFloat(latency.toFixed(3)),
+    status:     'success',
+    message:    'Bid successful',
+    data:       { bid },
+    error:      null,
+    _meta:      { topic, won:true, userMsg: req._meta.userMsg },
+  };
+}
+
+// ── APP STATE ─────────────────────────────────────────────────────────────────
+
+const state = {
+  totalRevenue:    0,
+  totalRequests:   0,
+  totalBids:       0,
+  totalLatencyMs:  0,
+  cpmHistory:      [],
+  revenueByHour:   new Array(24).fill(0),
+  topicStats:      {},
+  feed:            [],
+  feedFilter:      'all',
+};
+TOPICS.forEach(t => { state.topicStats[t] = { requests:0, bids:0, totalCpm:0 }; });
+
+// ── CHARTS ────────────────────────────────────────────────────────────────────
+
+const cpmChart = new Chart(document.getElementById('cpmChart').getContext('2d'), {
+  type: 'line',
+  data: { labels:[], datasets:[{
+    label:'CPM', data:[],
+    borderColor:'#818cf8', backgroundColor:'rgba(129,140,248,0.07)',
+    borderWidth:2, fill:true, tension:0.4, pointRadius:3, pointBackgroundColor:'#818cf8',
+  }]},
+  options: {
+    responsive:true,
+    plugins:{ legend:{display:false} },
+    scales:{
+      x:{ grid:{color:'#1e2130'}, ticks:{color:'#6b7280', maxTicksLimit:8} },
+      y:{ grid:{color:'#1e2130'}, ticks:{color:'#6b7280', callback:v=>'$'+v.toFixed(2)}, min:0 },
+    },
+  },
+});
+
+const topicCpmChart = new Chart(document.getElementById('topicCpmChart').getContext('2d'), {
+  type:'bar',
+  data:{
+    labels: TOPICS,
+    datasets:[{
+      data: TOPICS.map(t => TOPIC_CPM_RANGE[t].min + (TOPIC_CPM_RANGE[t].max - TOPIC_CPM_RANGE[t].min)/2),
+      backgroundColor: TOPICS.map(t => TOPIC_COLORS[t]+'88'),
+      borderColor: TOPICS.map(t => TOPIC_COLORS[t]),
+      borderWidth:1, borderRadius:4,
+    }],
+  },
+  options:{
+    responsive:true, plugins:{legend:{display:false}},
+    scales:{
+      x:{grid:{color:'#1e2130'}, ticks:{color:'#6b7280', font:{size:10}}},
+      y:{grid:{color:'#1e2130'}, ticks:{color:'#6b7280', callback:v=>'$'+v}},
+    },
+  },
+});
+
+const revenueChart = new Chart(document.getElementById('revenueChart').getContext('2d'), {
+  type:'bar',
+  data:{
+    labels: Array.from({length:24},(_,i)=>i+':00'),
+    datasets:[{
+      data: state.revenueByHour,
+      backgroundColor:'rgba(99,102,241,0.5)', borderColor:'#6366f1', borderWidth:1, borderRadius:3,
+    }],
+  },
+  options:{
+    responsive:true, plugins:{legend:{display:false}},
+    scales:{
+      x:{grid:{color:'#1e2130'}, ticks:{color:'#6b7280', maxTicksLimit:8, font:{size:9}}},
+      y:{grid:{color:'#1e2130'}, ticks:{color:'#6b7280', callback:v=>'$'+v.toFixed(2)}},
+    },
+  },
+});
+
+// ── PIPELINE ──────────────────────────────────────────────────────────────────
+
+function tick() {
+  const topic    = TOPICS[Math.floor(Math.random() * TOPICS.length)];
+  const request  = buildMockRequest(topic);
+  const response = buildMockResponse(request);
+  const hour     = new Date().getHours();
+
+  state.totalRequests++;
+  state.totalLatencyMs += response.totalTime * 1000;
+  state.topicStats[topic].requests++;
+
+  if (response.data.bid) {
+    const bid = response.data.bid;
+    state.totalBids++;
+    state.totalRevenue += bid.price / 1000;
+    state.topicStats[topic].bids++;
+    state.topicStats[topic].totalCpm += bid.price;
+    state.revenueByHour[hour] += bid.price / 1000;
+
+    const t = new Date().toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit',second:'2-digit'});
+    state.cpmHistory.push({ t, v: bid.price });
+    if (state.cpmHistory.length > 40) state.cpmHistory.shift();
+
+    // Alert: CPM below $2 threshold
+    if (bid.price < 2.0) {
+      document.getElementById('alertMsg').textContent =
+        `Low CPM alert — ${topic}: $${bid.price.toFixed(2)} from ${bid.advertiser} (threshold $2.00)`;
+      document.getElementById('alertBar').classList.remove('hidden');
+    }
+  }
+
+  state.feed.unshift({ request, response });
+  if (state.feed.length > 100) state.feed.pop();
+
+  renderUI();
+}
+
+// ── RENDER ────────────────────────────────────────────────────────────────────
+
+function setTab(tab) {
+  state.feedFilter = tab;
+  ['all','won','null'].forEach(t => {
+    document.getElementById('tab-'+t).className =
+      'tab px-3 py-1.5 ' + (t===tab ? 'tab-active text-white' : 'text-gray-500');
+  });
+  renderFeed();
+}
+
+function renderUI() {
+  const fillRate = state.totalRequests > 0 ? state.totalBids / state.totalRequests : 0;
+  const avgCpm   = state.totalBids > 0
+    ? TOPICS.reduce((s,t) => s + state.topicStats[t].totalCpm, 0) / state.totalBids : 0;
+  const avgLatMs = state.totalRequests > 0 ? state.totalLatencyMs / state.totalRequests : 0;
+
+  document.getElementById('kpi-revenue').textContent  = '$' + state.totalRevenue.toFixed(4);
+  document.getElementById('kpi-revenue-sub').textContent = state.totalBids + ' winning bids';
+  document.getElementById('kpi-cpm').textContent      = '$' + avgCpm.toFixed(2);
+  document.getElementById('kpi-fill').textContent     = (fillRate*100).toFixed(1) + '%';
+  document.getElementById('kpi-latency').textContent  = Math.round(avgLatMs) + 'ms';
+  document.getElementById('kpi-convos').textContent   = state.totalRequests;
+
+  const fillSub = document.getElementById('kpi-fill-sub');
+  if (fillRate > 0.7)      { fillSub.textContent = 'Healthy fill rate';   fillSub.className = 'text-xs mt-1 text-emerald-400'; }
+  else if (fillRate > 0.4) { fillSub.textContent = 'Consider force mode'; fillSub.className = 'text-xs mt-1 text-yellow-400'; }
+  else                     { fillSub.textContent = 'Enable force mode';   fillSub.className = 'text-xs mt-1 text-red-400'; }
+
+  // CPM chart
+  cpmChart.data.labels = state.cpmHistory.map(p => p.t);
+  cpmChart.data.datasets[0].data = state.cpmHistory.map(p => p.v);
+  cpmChart.update('none');
+
+  // Revenue chart
+  revenueChart.data.datasets[0].data = [...state.revenueByHour];
+  revenueChart.update('none');
+
+  // Topic CPM chart (live)
+  topicCpmChart.data.datasets[0].data = TOPICS.map(t => {
+    const s = state.topicStats[t];
+    return s.bids > 0 ? s.totalCpm / s.bids : TOPIC_CPM_RANGE[t].min + (TOPIC_CPM_RANGE[t].max - TOPIC_CPM_RANGE[t].min)/2;
+  });
+  topicCpmChart.update('none');
+
+  // Topic fill bars
+  document.getElementById('topicBars').innerHTML = TOPICS.map(t => {
+    const s    = state.topicStats[t];
+    const rate = s.requests > 0 ? s.bids/s.requests : TOPIC_CPM_RANGE[t].fill;
+    const pct  = (rate*100).toFixed(0);
+    const col  = TOPIC_COLORS[t];
+    return `<div>
+      <div class="flex justify-between text-xs mb-1">
+        <span style="color:${col}">${t}</span>
+        <span class="text-gray-400">${pct}%</span>
+      </div>
+      <div class="h-1.5 rounded-full bg-gray-800 overflow-hidden">
+        <div class="h-full rounded-full" style="width:${pct}%;background:${col}88;transition:width 0.8s ease"></div>
+      </div>
+    </div>`;
+  }).join('');
+
+  // Force advisor
+  document.getElementById('forceAdvisor').innerHTML = TOPICS.map(t => {
+    const s    = state.topicStats[t];
+    const rate = s.requests > 0 ? s.bids/s.requests : TOPIC_CPM_RANGE[t].fill;
+    const pct  = (rate*100).toFixed(0);
+    let badge, label;
+    if (rate > 0.65) { badge='badge-green';  label=`OFF — ${pct}% fill`; }
+    else if (rate > 0.4) { badge='badge-yellow'; label=`CONSIDER — ${pct}% fill`; }
+    else                 { badge='badge-red';    label=`ENABLE — ${pct}% fill`; }
+    return `<div class="flex items-center justify-between text-sm">
+      <span class="text-gray-400">${t}</span>
+      <span class="${badge} px-2 py-0.5 rounded text-xs font-mono">${label}</span>
+    </div>`;
+  }).join('');
+
+  renderFeed();
+}
+
+function renderFeed() {
+  const filtered = state.feed.filter(({response}) => {
+    if (state.feedFilter === 'won')  return !!response.data.bid;
+    if (state.feedFilter === 'null') return !response.data.bid;
+    return true;
+  }).slice(0, 15);
+
+  document.getElementById('liveFeed').innerHTML = filtered.map(({request,response},i) => {
+    const bid     = response.data.bid;
+    const topic   = response._meta.topic;
+    const color   = TOPIC_COLORS[topic];
+    const latMs   = Math.round(response.totalTime * 1000);
+    const msg     = response._meta.userMsg;
+    const reqShort= response.requestId.slice(-8);
+    const won     = !!bid;
+
+    const formatBadge = won
+      ? `<span class="badge-purple px-1.5 py-0.5 rounded text-xs">${bid.ad_format.replace('sponsored_','')}</span>`
+      : '<span class="text-gray-700">—</span>';
+
+    const cpmCell = won
+      ? `<span class="text-emerald-400 font-mono font-semibold">$${bid.price.toFixed(2)}</span>`
+      : `<span class="text-gray-600 font-mono">null</span>`;
+
+    const advertiserCell = won
+      ? `<span class="text-gray-300">${bid.advertiser}</span>`
+      : `<span class="text-gray-700">—</span>`;
+
+    const headlineCell = won && bid.headline
+      ? `<span class="text-gray-400 truncate max-w-[160px] block">${bid.headline}</span>`
+      : won && bid.question
+      ? `<span class="text-indigo-400 truncate max-w-[160px] block italic">${bid.question}</span>`
+      : `<span class="text-gray-700">—</span>`;
+
+    const dspCell = won
+      ? `<span class="text-gray-500 font-mono">${bid.dsp}</span>`
+      : `<span class="text-gray-700">—</span>`;
+
+    const latColor = latMs < 150 ? 'text-emerald-400' : latMs < 300 ? 'text-yellow-400' : 'text-red-400';
+
+    return `<tr class="${i===0?'flash':''}">
+      <td class="py-2 pr-3 text-gray-500 font-mono whitespace-nowrap">${new Date(response.timestamp).toLocaleTimeString('en-GB')}</td>
+      <td class="py-2 pr-3 text-gray-600 font-mono">${reqShort}</td>
+      <td class="py-2 pr-3 text-gray-300 max-w-[180px]"><span class="truncate block">${msg}</span></td>
+      <td class="py-2 pr-3">
+        <span class="px-2 py-0.5 rounded-full text-xs" style="background:${color}22;color:${color};border:1px solid ${color}44">${topic}</span>
+      </td>
+      <td class="py-2 pr-3">${formatBadge}</td>
+      <td class="py-2 pr-3">${advertiserCell}</td>
+      <td class="py-2 pr-3 max-w-[160px] overflow-hidden">${headlineCell}</td>
+      <td class="py-2 pr-3">${dspCell}</td>
+      <td class="py-2 pr-3 text-right ${latColor} font-mono">${latMs}ms</td>
+      <td class="py-2 pr-3 text-right">${cpmCell}</td>
+      <td class="py-2 text-right">
+        <span class="${won?'badge-green':'badge-red'} px-2 py-0.5 rounded-full text-xs">${won?'Won':'No Bid'}</span>
+      </td>
+    </tr>`;
+  }).join('');
+}
+
+// ── CLOCK ─────────────────────────────────────────────────────────────────────
+setInterval(() => {
+  document.getElementById('clock').textContent = new Date().toLocaleTimeString('en-GB');
+}, 1000);
+document.getElementById('clock').textContent = new Date().toLocaleTimeString('en-GB');
+
+// ── SEED 80 HISTORICAL POINTS ─────────────────────────────────────────────────
+for (let i = 0; i < 80; i++) {
+  const topic    = TOPICS[Math.floor(Math.random() * TOPICS.length)];
+  const request  = buildMockRequest(topic);
+  const response = buildMockResponse(request);
+  const hour     = Math.floor(Math.random() * (new Date().getHours() + 1));
+
+  state.totalRequests++;
+  state.totalLatencyMs += response.totalTime * 1000;
+  state.topicStats[topic].requests++;
+
+  if (response.data.bid) {
+    const bid = response.data.bid;
+    state.totalBids++;
+    state.totalRevenue += bid.price / 1000;
+    state.topicStats[topic].bids++;
+    state.topicStats[topic].totalCpm += bid.price;
+    state.revenueByHour[hour] += bid.price / 1000;
+    if (i > 40) {
+      const pad = n => String(n).padStart(2,'0');
+      state.cpmHistory.push({ t:`${pad(hour)}:${pad(Math.floor(Math.random()*59))}`, v:bid.price });
+    }
+  }
+  state.feed.push({ request, response });
+}
+renderUI();
+
+// ── LIVE TICK every 1.8s ──────────────────────────────────────────────────────
+setInterval(tick, 1800);
+</script>
+</body>
+</html>
